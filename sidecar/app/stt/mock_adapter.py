@@ -21,7 +21,8 @@ class MockAdapter(SttAdapter):
         self._is_loaded = True
 
     async def transcribe(
-        self, audio_chunk: bytes, languages: list[str] | None = None, mode: str = "single"
+        self, audio_chunk: bytes, languages: list[str] | None = None, mode: str = "single",
+        context_hint: str | None = None,
     ) -> list[TranscriptSegment]:
         """더미 단일 세그먼트 반환."""
         return [

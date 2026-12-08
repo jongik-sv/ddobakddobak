@@ -23,7 +23,7 @@ class _SlowFakeAdapter:
         self._sleep_sec = sleep_sec
         self.call_count = 0
 
-    async def transcribe(self, chunk, languages=None, mode="single"):
+    async def transcribe(self, chunk, languages=None, mode="single", context_hint=None):
         idx = self.call_count
         self.call_count += 1
         tag = f"chunk_{idx}"
@@ -88,7 +88,7 @@ async def test_chunked_transcribe_realtime_waits_while_chunk_holds_lock():
     lock = asyncio.Lock()
 
     class _TimedAdapter:
-        async def transcribe(self, chunk, languages=None, mode="single"):
+        async def transcribe(self, chunk, languages=None, mode="single", context_hint=None):
             events.append(("chunk_start", time.monotonic()))
             await asyncio.sleep(0.05)
             events.append(("chunk_end", time.monotonic()))
@@ -185,7 +185,7 @@ async def test_ws_transcribe_holds_gpu_lock_during_inference():
     observed: list[bool] = []
 
     class _LockCheckingAdapter:
-        async def transcribe(self, audio_bytes, languages=None, mode="single"):
+        async def transcribe(self, audio_bytes, languages=None, mode="single", context_hint=None):
             observed.append(lock.locked())
             return []
 

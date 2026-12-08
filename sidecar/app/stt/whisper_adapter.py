@@ -60,7 +60,8 @@ class WhisperAdapter(SttAdapter):
         self._is_loaded = True
 
     async def transcribe(
-        self, audio_chunk: bytes, languages: list[str] | None = None, mode: str = "single"
+        self, audio_chunk: bytes, languages: list[str] | None = None, mode: str = "single",
+        context_hint: str | None = None,
     ) -> list[TranscriptSegment]:
         """PCM 오디오 청크를 텍스트 세그먼트로 변환한다.
 

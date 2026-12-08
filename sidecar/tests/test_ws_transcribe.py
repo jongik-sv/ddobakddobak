@@ -39,7 +39,7 @@ class _StubSttAdapter:
     반환하고, 그 외에는 필수 필드가 채워진 고정 더미 세그먼트를 반환한다.
     """
 
-    async def transcribe(self, audio_chunk: bytes, languages=None, mode="single"):
+    async def transcribe(self, audio_chunk: bytes, languages=None, mode="single", context_hint=None):
         if not any(audio_chunk):
             return []
         return [

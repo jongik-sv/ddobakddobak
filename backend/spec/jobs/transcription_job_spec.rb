@@ -39,6 +39,38 @@ RSpec.describe TranscriptionJob, type: :job do
       described_class.perform_now(meeting_id: meeting.id, audio_data: "base64audio==", sequence: 1)
     end
 
+    it "passes context_hint from SttContextHintBuilder" do
+      allow(SttContextHintBuilder).to receive(:build).with(meeting).and_return("가나, 다라")
+      expect(sidecar_client).to receive(:transcribe).with(
+        "base64audio==",
+        hash_including(context_hint: "가나, 다라")
+      ).and_return({ "segments" => [] })
+
+      described_class.perform_now(meeting_id: meeting.id, audio_data: "base64audio==", sequence: 1)
+    end
+
+    it "passes context_hint nil when the hint is disabled" do
+      allow(SttContextHintBuilder).to receive(:build).with(meeting).and_return(nil)
+      expect(sidecar_client).to receive(:transcribe).with(
+        "base64audio==",
+        hash_including(context_hint: nil)
+      ).and_return({ "segments" => [] })
+
+      described_class.perform_now(meeting_id: meeting.id, audio_data: "base64audio==", sequence: 1)
+    end
+
+    it "does not block transcription when the builder raises" do
+      allow(SttContextHintBuilder).to receive(:build).and_raise(StandardError, "boom")
+      expect(sidecar_client).to receive(:transcribe).with(
+        "base64audio==",
+        hash_including(context_hint: nil)
+      ).and_return({ "segments" => [] })
+
+      expect {
+        described_class.perform_now(meeting_id: meeting.id, audio_data: "base64audio==", sequence: 1)
+      }.not_to raise_error
+    end
+
     it "saves transcript records to the database" do
       expect {
         described_class.perform_now(meeting_id: meeting.id, audio_data: "base64audio==", sequence: 1)

@@ -34,7 +34,8 @@ class FileTranscriptionJob < ApplicationJob
         languages: languages,
         mode: mode,
         file_chunk_sec: file_chunk_sec,
-        diarization_config: diarization_config
+        diarization_config: diarization_config,
+        context_hint: context_hint_for(meeting)
       )
     end
     broadcast_progress(channel, 90, "음성 인식 완료")
@@ -80,6 +81,14 @@ class FileTranscriptionJob < ApplicationJob
   end
 
   private
+
+  # 힌트 실패가 전사를 막지 않는다 — 예외는 로그 후 nil(힌트 없음).
+  def context_hint_for(meeting)
+    SttContextHintBuilder.build(meeting)
+  rescue StandardError => e
+    Rails.logger.warn "[FileTranscriptionJob] STT 컨텍스트 힌트 생성 실패 meeting=#{meeting.id}: #{e.class}: #{e.message}"
+    nil
+  end
 
   # 블로킹 transcribe_file 동안 sidecar 진행 레지스트리를 폴링해 5~90% 를 broadcast 한다.
   # 폴러 스레드는 HTTP 폴링 + ActionCable broadcast 만 수행(ActiveRecord 미접근 → 스레드 안전).

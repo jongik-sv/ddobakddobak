@@ -32,6 +32,33 @@ RSpec.describe FileTranscriptionJob, type: :job do
     ENV.delete("LANGUAGE_MODE")
   end
 
+  it "빌더의 context_hint 를 sidecar 로 넘긴다" do
+    allow(SttContextHintBuilder).to receive(:build).with(meeting).and_return("가나, 다라")
+    expect(sidecar).to receive(:transcribe_file).with(
+      anything, hash_including(context_hint: "가나, 다라")
+    ).and_return({ "segments" => [] })
+
+    described_class.perform_now(meeting.id)
+  end
+
+  it "힌트가 비활성(nil)이면 context_hint: nil 로 넘긴다" do
+    allow(SttContextHintBuilder).to receive(:build).and_return(nil)
+    expect(sidecar).to receive(:transcribe_file).with(
+      anything, hash_including(context_hint: nil)
+    ).and_return({ "segments" => [] })
+
+    described_class.perform_now(meeting.id)
+  end
+
+  it "빌더가 예외를 던져도 전사는 진행한다" do
+    allow(SttContextHintBuilder).to receive(:build).and_raise(StandardError, "boom")
+    expect(sidecar).to receive(:transcribe_file).with(
+      anything, hash_including(context_hint: nil)
+    ).and_return({ "segments" => [] })
+
+    described_class.perform_now(meeting.id)
+  end
+
   it "재생성 후 SpeakerDB 이름(name != id)만 speaker_name으로 재적용한다" do
     allow(sidecar).to receive(:transcribe_file).and_return({
       "segments" => [

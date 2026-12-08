@@ -59,7 +59,7 @@ class TranscriptionJob < ApplicationJob
     # segment.started_at_ms / ended_at_ms = 청크 내 상대 위치
     # → 합산하면 녹음 시작 기준 절대 시간
 
-    result = client.transcribe(audio_base64, meeting_id: meeting_id, diarization_config: diarization_config, languages: languages, mode: mode, offset_ms: offset_ms)
+    result = client.transcribe(audio_base64, meeting_id: meeting_id, diarization_config: diarization_config, languages: languages, mode: mode, offset_ms: offset_ms, context_hint: context_hint_for(meeting))
     segments = result["segments"] || []
 
     # ⭐ 표식을 **다시** 읽는다. 위 진입 가드는 잡 시작 시 1회 읽기라, sidecar 왕복(수 초~수십 초)
@@ -122,6 +122,14 @@ class TranscriptionJob < ApplicationJob
   end
 
   private
+
+  # 힌트 실패가 전사를 막지 않는다 — 예외는 로그 후 nil(힌트 없음).
+  def context_hint_for(meeting)
+    SttContextHintBuilder.build(meeting)
+  rescue StandardError => e
+    Rails.logger.warn "[TranscriptionJob] STT 컨텍스트 힌트 생성 실패 meeting=#{meeting.id}: #{e.class}: #{e.message}"
+    nil
+  end
 
   # ⚠️ 메모리의 meeting 객체가 아니라 **DB 에서 다시 읽는다**. 절단은 다른 프로세스·다른 Meeting
   # 인스턴스가 커밋하므로 이 잡이 들고 있는 객체는 그 변경을 영원히 못 본다.
