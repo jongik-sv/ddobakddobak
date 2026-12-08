@@ -62,6 +62,33 @@ RSpec.describe SidecarClient, type: :service do
 
       expect { client.transcribe("bad_audio") }.to raise_error(SidecarClient::SidecarError, /400/)
     end
+
+    def captured_body
+      body = nil
+      allow(mock_http).to receive(:request) do |req|
+        body = JSON.parse(req.body)
+        stub_response({ "segments" => [] })
+      end
+      yield
+      body
+    end
+
+    it "context_hint 가 있으면 body 에 포함한다" do
+      body = captured_body { client.transcribe("aud", context_hint: "가나, 다라") }
+      expect(body["context_hint"]).to eq("가나, 다라")
+    end
+
+    it "context_hint 가 nil 이면 body 에서 생략한다" do
+      body = captured_body { client.transcribe("aud") }
+      expect(body).not_to have_key("context_hint")
+    end
+
+    it "transcribe_file 도 context_hint 를 넣거나 생략한다" do
+      body = captured_body { client.transcribe_file("/x.raw", context_hint: "가나") }
+      expect(body["context_hint"]).to eq("가나")
+      body = captured_body { client.transcribe_file("/x.raw") }
+      expect(body).not_to have_key("context_hint")
+    end
   end
 
   describe "#get_transcribe_progress" do

@@ -29,6 +29,7 @@ class TranscribeRequest(BaseModel):
     languages: list[str] | None = None  # 인식 대상 언어 코드 목록 (예: ["ko", "en"])
     offset_ms: int = 0  # 청크의 녹음 시작 기준 절대 시작 시각 (스트리밍 화자 분리에 사용)
     mode: str = "single"  # "single"=언어 강제 / "multi"=자동감지+감지언어 필터
+    context_hint: str | None = Field(default=None, max_length=4000)  # STT 인식 바이어스용 용어 힌트
 
     @field_validator("audio")
     @classmethod
@@ -66,6 +67,7 @@ class TranscribeFileRequest(BaseModel):
     languages: list[str] | None = None  # 인식 대상 언어 코드 목록 (예: ["ko", "ja"])
     file_chunk_sec: int = 30  # 청크 분할 시간 (초). 0이면 분할 안 함 (Whisper 내부 윈도우 사용)
     mode: str = "single"  # "single"=언어 강제 / "multi"=자동감지+감지언어 필터
+    context_hint: str | None = Field(default=None, max_length=4000)  # STT 인식 바이어스용 용어 힌트
 
 
 class TranscribeFileResponse(BaseModel):

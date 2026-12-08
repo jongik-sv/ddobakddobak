@@ -108,7 +108,9 @@ async def transcribe(request: TranscribeRequest, http_request: Request) -> Trans
     langs = request.languages
     mode = request.mode
     async with http_request.app.state.gpu_lock:
-        segments = await adapter.transcribe(audio_bytes, languages=langs, mode=mode)
+        segments = await adapter.transcribe(
+            audio_bytes, languages=langs, mode=mode, context_hint=request.context_hint
+        )
         if mode == "multi":
             segments = lang_utils.filter_segments(segments, langs)
 
@@ -173,6 +175,7 @@ async def _run_file_stt(file_adapter, audio_bytes: bytes, request, total_duratio
                 chunk_sec=chunk_sec, overlap_sec=2,
                 languages=request.languages,
                 mode=request.mode,
+                context_hint=request.context_hint,
                 meeting_id=request.meeting_id,
                 gpu_lock=gpu_lock,
             )
@@ -182,7 +185,8 @@ async def _run_file_stt(file_adapter, audio_bytes: bytes, request, total_duratio
             # 여기는 직접 호출 전용(비프로덕션 경로)이고, 파일 전체 추론 동안 락을 쥐면
             # 실시간 /transcribe가 그만큼(수십 초~수 분) 굶는 역효과가 난다.
             segments = await file_adapter.transcribe(
-                audio_bytes, languages=request.languages, mode=request.mode
+                audio_bytes, languages=request.languages, mode=request.mode,
+                context_hint=request.context_hint,
             )
     finally:
         if loaded_here:
@@ -374,6 +378,7 @@ async def _chunked_transcribe(
     overlap_sec: int = 2,
     languages: list[str] | None = None,
     mode: str = "single",
+    context_hint: str | None = None,
     meeting_id: int | None = None,
     gpu_lock: asyncio.Lock | None = None,
 ) -> list:
@@ -415,7 +420,9 @@ async def _chunked_transcribe(
             # FIFO 특성상 이 태스크가 재획득보다 뒤로 밀려 실시간이 먼저 나간다.
             lock = gpu_lock if gpu_lock is not None else asyncio.Lock()
             async with lock:
-                segments = await adapter.transcribe(chunk, languages=languages, mode=mode)
+                segments = await adapter.transcribe(
+                    chunk, languages=languages, mode=mode, context_hint=context_hint
+                )
         except Exception as e:
             # 한 청크 실패(예: beam 디코더 빈 시퀀스 엣지케이스)가 전체 파일 전사를
             # 죽이지 않도록 해당 청크만 스킵한다. 30s 공백은 전체 실패보다 낫다.

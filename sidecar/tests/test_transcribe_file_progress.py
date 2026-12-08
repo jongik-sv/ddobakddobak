@@ -55,7 +55,7 @@ def test_progress_endpoint_returns_entry(client):
 
 
 class _FakeAdapter:
-    async def transcribe(self, chunk, languages=None, mode="single"):
+    async def transcribe(self, chunk, languages=None, mode="single", context_hint=None):
         return [
             TranscriptSegment(
                 text="x", started_at_ms=0, ended_at_ms=100,

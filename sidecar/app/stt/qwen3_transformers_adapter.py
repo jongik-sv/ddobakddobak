@@ -14,7 +14,7 @@ from typing import AsyncIterator
 import numpy as np
 
 from app.stt import lang_utils
-from app.stt.audio_utils import is_hallucination, pcm_bytes_to_float32
+from app.stt.audio_utils import is_hallucination, is_hint_echo, pcm_bytes_to_float32
 from app.stt.base import SttAdapter, TranscriptSegment
 from app.stt.idle_offload import IdleOffloadController, ResidentState
 
@@ -36,17 +36,14 @@ class Qwen3TransformersAdapter(SttAdapter):
         self,
         model_id: str = _MODEL_ID,
         quantization: str | None = None,
-        context: str = "",
         backend: str = "transformers",
         gpu_memory_utilization: float = 0.3,
     ):
         super().__init__()
         self._model_id = model_id
         self._quantization = quantization  # None(=full BF16), "6bit"(nf4 4-bit), "8bit"
-        # context-biasing: qwen-asr가 이 문자열을 system 메시지로 주입해 인식을 바이어스한다.
-        # 회의 참석자명·안건·도메인 용어를 넣으면 한국어 고유명사 인식이 크게 개선된다.
-        # 기본 ""(비활성) — set_context()로 회의별 주입.
-        self._context = context or ""
+        # context-biasing: qwen-asr가 context 문자열을 system 메시지로 주입해 인식을 바이어스한다.
+        # 호출 단위 인자(context_hint)로만 전달한다 — 동시 요청 간 상태 공유 없음.
         # 백엔드: "transformers"(기본, HF 순정 로드) | "vllm"(vLLM 서빙, 고속·대신 GPU 메모리 선점)
         self._backend = backend
         # vLLM 전용: 프로세스가 점유할 GPU 메모리 비율. diarization·임베딩 등과 GPU를 공유하므로
@@ -71,10 +68,6 @@ class Qwen3TransformersAdapter(SttAdapter):
             stage2_offload=self._offload_full if supports_offload else None,
             reload_from_unloaded=self._reload_full if supports_offload else None,
         )
-
-    def set_context(self, context: str | None) -> None:
-        """인식 바이어스용 context(도메인 용어·참석자명 등)를 설정한다. None/빈값이면 비활성."""
-        self._context = context or ""
 
     async def load_model(self) -> None:
         """qwen-asr 패키지로 Qwen3-ASR 모델을 로드한다."""
@@ -211,7 +204,10 @@ class Qwen3TransformersAdapter(SttAdapter):
     async def maybe_offload(self, idle_unload_sec: float, idle_full_unload_sec: float) -> None:
         await self._idle.maybe_offload(idle_unload_sec, idle_full_unload_sec)
 
-    async def transcribe(self, audio_chunk: bytes, languages: list[str] | None = None, mode: str = "single") -> list[TranscriptSegment]:
+    async def transcribe(
+        self, audio_chunk: bytes, languages: list[str] | None = None, mode: str = "single",
+        context_hint: str | None = None,
+    ) -> list[TranscriptSegment]:
         """PCM 오디오 청크를 텍스트 세그먼트로 변환한다."""
         self._ensure_loaded()
 
@@ -224,7 +220,7 @@ class Qwen3TransformersAdapter(SttAdapter):
         engine_lang = lang_utils.qwen_force_lang(languages, mode)
         loop = asyncio.get_running_loop()
         async with self._idle:
-            segments = await loop.run_in_executor(None, self._infer_from_pcm, audio_array, engine_lang, languages, mode, chunk_duration_ms)
+            segments = await loop.run_in_executor(None, self._infer_from_pcm, audio_array, engine_lang, languages, mode, chunk_duration_ms, context_hint)
         return segments
 
     def _infer_from_pcm(
@@ -234,18 +230,20 @@ class Qwen3TransformersAdapter(SttAdapter):
         languages: list[str] | None,
         mode: str,
         chunk_duration_ms: int,
+        context_hint: str | None = None,
     ) -> list[TranscriptSegment]:
         """PCM float32 -> 임시 wav -> qwen-asr transcribe."""
         import soundfile as sf
 
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
             sf.write(tmp.name, audio_array, _SAMPLE_RATE)
-            results = self._model.transcribe(audio=tmp.name, context=self._context, language=engine_lang)
+            results = self._model.transcribe(audio=tmp.name, context=context_hint or "", language=engine_lang)
 
         return self._build_segments(
             results, languages, mode,
             ended_at_ms=max(chunk_duration_ms, 1000),
             use_result_lang_fallback=False,
+            context_hint=context_hint,
         )
 
     def _build_segments(
@@ -255,6 +253,7 @@ class Qwen3TransformersAdapter(SttAdapter):
         mode: str,
         ended_at_ms: int,
         use_result_lang_fallback: bool = True,
+        context_hint: str | None = None,
     ) -> list[TranscriptSegment]:
         """qwen-asr 원본 결과(results) -> TranscriptSegment 리스트 변환 (공통 필터/언어결정 로직).
 
@@ -267,6 +266,9 @@ class Qwen3TransformersAdapter(SttAdapter):
         for r in results:
             text = r.text.strip()
             if not text or is_hallucination(text, languages):
+                continue
+            if is_hint_echo(text, context_hint):
+                logger.info("[hint-echo] dropped: %s", text[:60])
                 continue
             if mode == "multi":
                 seg_lang = lang_utils.normalize_to_iso(r.language)
@@ -294,7 +296,10 @@ class Qwen3TransformersAdapter(SttAdapter):
             for seg in segments:
                 yield seg
 
-    async def transcribe_file(self, file_path: str, languages: list[str] | None = None, mode: str = "single") -> list[TranscriptSegment]:
+    async def transcribe_file(
+        self, file_path: str, languages: list[str] | None = None, mode: str = "single",
+        context_hint: str | None = None,
+    ) -> list[TranscriptSegment]:
         """오디오 파일 전체를 변환한다."""
         self._ensure_loaded()
 
@@ -304,15 +309,20 @@ class Qwen3TransformersAdapter(SttAdapter):
         def _transcribe() -> list[TranscriptSegment]:
             if file_path.endswith((".pcm", ".raw")):
                 # raw PCM은 임시 wav로 변환
-                return self._transcribe_pcm_file(file_path, languages=languages, mode=mode)
+                return self._transcribe_pcm_file(
+                    file_path, languages=languages, mode=mode, context_hint=context_hint
+                )
 
-            results = self._model.transcribe(audio=file_path, context=self._context, language=engine_lang)
-            return self._build_segments(results, languages, mode, ended_at_ms=0)
+            results = self._model.transcribe(audio=file_path, context=context_hint or "", language=engine_lang)
+            return self._build_segments(results, languages, mode, ended_at_ms=0, context_hint=context_hint)
 
         async with self._idle:
             return await loop.run_in_executor(None, _transcribe)
 
-    def _transcribe_pcm_file(self, file_path: str, languages: list[str] | None = None, mode: str = "single") -> list[TranscriptSegment]:
+    def _transcribe_pcm_file(
+        self, file_path: str, languages: list[str] | None = None, mode: str = "single",
+        context_hint: str | None = None,
+    ) -> list[TranscriptSegment]:
         """raw PCM 파일을 wav로 변환 후 추론."""
         import soundfile as sf
 
@@ -322,9 +332,10 @@ class Qwen3TransformersAdapter(SttAdapter):
         engine_lang = lang_utils.qwen_force_lang(languages, mode)
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
             sf.write(tmp.name, audio_array, _SAMPLE_RATE)
-            results = self._model.transcribe(audio=tmp.name, context=self._context, language=engine_lang)
+            results = self._model.transcribe(audio=tmp.name, context=context_hint or "", language=engine_lang)
 
         return self._build_segments(
             results, languages, mode,
             ended_at_ms=int(len(audio_array) / _SAMPLE_RATE * 1000),
+            context_hint=context_hint,
         )
