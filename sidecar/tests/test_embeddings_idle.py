@@ -159,11 +159,12 @@ async def test_encode_from_cpu_returns_to_gpu(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_cpu_device_offloads_straight_to_unloaded(monkeypatch):
-    """CUDA가 아니면 gpu->cpu 전이가 무의미하므로 1단계에서 곧바로 완전 해제한다."""
+    """CUDA가 아니면 gpu->cpu 전이가 무의미하므로 1단계에서 곧바로 완전 해제한다.
+    1단계 TTL은 idle_full_unload_sec(RAM 반납용)을 따른다."""
     enc = _make_encoder(monkeypatch, device="cpu")
     await enc.encode_async(["안녕"])
 
-    enc._idle.last_used -= 700
+    enc._idle.last_used -= 4000
     await enc.maybe_offload(600, 3600)
 
     assert enc.resident_state == "unloaded"
@@ -195,7 +196,7 @@ async def test_resident_state_cpu_device_unloaded_after_full_offload(monkeypatch
     await enc.encode_async(["안녕"])
     assert enc.resident_state == "cpu"
 
-    enc._idle.last_used -= 700
+    enc._idle.last_used -= 4000
     await enc.maybe_offload(600, 3600)
 
     assert enc.resident_state == "unloaded"
@@ -259,3 +260,65 @@ async def test_reload_failure_propagates_and_releases_lock(monkeypatch):
     vecs = await enc.encode_async(["다시"])
     assert vecs == [[1.0, 0.0, 0.0, 0.0]]
     assert enc.resident_state == "gpu"
+
+
+@pytest.mark.asyncio
+async def test_cpu_stays_loaded_past_short_ttl(monkeypatch):
+    """CPU 상주는 VRAM이 없으므로 짧은 TTL(120s)로 해제되지 않는다 (full TTL 3600 미만)."""
+    enc = _make_encoder(monkeypatch, device="cpu")
+    await enc.encode_async(["안녕"])
+
+    enc._idle.last_used -= 200
+    await enc.maybe_offload(120, 3600)
+
+    assert enc.resident_state == "cpu"
+    assert enc._model is not None
+
+
+@pytest.mark.asyncio
+async def test_cpu_unloads_after_full_ttl(monkeypatch):
+    enc = _make_encoder(monkeypatch, device="cpu")
+    await enc.encode_async(["안녕"])
+
+    enc._idle.last_used -= 3700
+    await enc.maybe_offload(120, 3600)
+
+    assert enc.resident_state == "unloaded"
+    assert enc._model is None
+
+
+@pytest.mark.asyncio
+async def test_cpu_full_ttl_zero_falls_back_to_short_ttl(monkeypatch):
+    """idle_full_unload_sec=0이면 기존 동작(idle_unload_sec)으로 폴백한다."""
+    enc = _make_encoder(monkeypatch, device="cpu")
+    await enc.encode_async(["안녕"])
+
+    enc._idle.last_used -= 200
+    await enc.maybe_offload(120, 0)
+
+    assert enc.resident_state == "unloaded"
+
+
+@pytest.mark.asyncio
+async def test_cpu_offload_disabled_when_idle_unload_zero(monkeypatch):
+    """idle_unload_sec<=0은 오프로드 비활성 — CPU 경로에서도 보존된다."""
+    enc = _make_encoder(monkeypatch, device="cpu")
+    await enc.encode_async(["안녕"])
+
+    enc._idle.last_used -= 10000
+    await enc.maybe_offload(0, 3600)
+
+    assert enc.resident_state == "cpu"
+
+
+@pytest.mark.asyncio
+async def test_cuda_still_offloads_to_cpu_at_short_ttl(monkeypatch):
+    """CUDA 경로는 불변 — 120s에 CPU로 이동한다."""
+    enc = _make_encoder(monkeypatch, device="cuda")
+    await enc.encode_async(["안녕"])
+
+    enc._idle.last_used -= 200
+    await enc.maybe_offload(120, 3600)
+
+    assert enc.resident_state == "cpu"
+    assert enc._model is not None

@@ -60,7 +60,9 @@ class KureEncoder:
                 initial_state=ResidentState.UNLOADED,
             )
         else:
-            # CPU 상주 모델은 gpu->cpu 전이가 무의미 — 1단계에서 곧바로 완전 해제
+            # CPU 상주 모델은 gpu->cpu 전이가 무의미 — 1단계에서 곧바로 완전 해제.
+            # 단 1단계 TTL은 GPU VRAM 반납용(idle_unload_sec)이 아니라 RAM 반납용
+            # (idle_full_unload_sec)을 쓴다 — maybe_offload에서 TTL을 치환한다.
             self._idle = IdleOffloadController(
                 name=f"embed({model_name})",
                 stage1_offload=self._offload_full,
@@ -150,6 +152,17 @@ class KureEncoder:
         return state.value
 
     async def maybe_offload(self, idle_unload_sec: float, idle_full_unload_sec: float) -> None:
+        """유휴 오프로드 틱.
+
+        idle_unload_sec는 GPU VRAM을 비우기 위한 짧은 TTL이다. CPU 상주 모델은 비울
+        VRAM이 없으므로, 1단계(=완전 해제) TTL로 idle_full_unload_sec(RAM 반납용)을
+        쓴다. idle_full_unload_sec <= 0이면 기존처럼 idle_unload_sec로 폴백한다.
+        idle_unload_sec <= 0(오프로드 비활성)은 그대로 전달해 컨트롤러가 처리한다.
+        """
+        if not str(self.device).startswith("cuda") and idle_unload_sec > 0:
+            stage1_ttl = idle_full_unload_sec if idle_full_unload_sec > 0 else idle_unload_sec
+            await self._idle.maybe_offload(stage1_ttl, idle_full_unload_sec)
+            return
         await self._idle.maybe_offload(idle_unload_sec, idle_full_unload_sec)
 
     # ── 추론 ─────────────────────────────────────────────────────────
