@@ -34,7 +34,7 @@ beforeEach(() => {
 describe('AiChatPanel 입력 전송 (IME 조합 가드)', () => {
   it('IME 조합 중 Enter(isComposing)는 전송하지 않고, 조합 종료 후 Enter는 전송한다', () => {
     render(<AiChatPanel scopeId={SCOPE_ID} />)
-    const input = screen.getByPlaceholderText('회의에 질문하기…')
+    const input = screen.getByPlaceholderText(/회의에 질문하기/)
     fireEvent.change(input, { target: { value: '알려줘' } })
 
     // 조합 중 Enter → 전송 금지 (잔여 '줘' 이중전송 방지)

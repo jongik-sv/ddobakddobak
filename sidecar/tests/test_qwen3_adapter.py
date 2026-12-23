@@ -104,6 +104,32 @@ def test_qwen3_transcribe_not_loaded_raises_runtime_error():
         asyncio.get_event_loop().run_until_complete(adapter.transcribe(b"\x00" * 100))
 
 
+# ── context_hint ─────────────────────────────────────────────────────────────
+def test_qwen3_transcribe_passes_context_hint_as_system_prompt():
+    adapter = _make_adapter_with_mock_model("주문 구분은 빼 줘")
+    result = asyncio.get_event_loop().run_until_complete(
+        adapter.transcribe(b"\x00" * 96000, context_hint="주문 구분, 출고 상태")
+    )
+    assert adapter._model.generate.call_args.kwargs["system_prompt"] == "주문 구분, 출고 상태"
+    assert result[0].text == "주문 구분은 빼 줘"
+
+
+def test_qwen3_transcribe_without_hint_omits_system_prompt():
+    adapter = _make_adapter_with_mock_model("테스트")
+    asyncio.get_event_loop().run_until_complete(adapter.transcribe(b"\x00" * 96000))
+    assert "system_prompt" not in adapter._model.generate.call_args.kwargs
+
+
+def test_qwen3_transcribe_drops_hint_echo_without_logging(caplog):
+    adapter = _make_adapter_with_mock_model("상품유형, 주문수량, 반품수량")
+    caplog.set_level("DEBUG")
+    result = asyncio.get_event_loop().run_until_complete(
+        adapter.transcribe(b"\x00" * 96000, context_hint="상품유형, 주문수량, 반품수량")
+    )
+    assert result == []
+    assert "상품유형" not in caplog.text
+
+
 # ── transcribe_stream ────────────────────────────────────────────────────────
 def test_qwen3_transcribe_stream_yields_segments():
     from app.stt.base import TranscriptSegment

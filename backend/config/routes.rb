@@ -28,6 +28,9 @@ Rails.application.routes.draw do
       get "health", to: "health#show"
       get "search", to: "search#index"
 
+      # 챗 입력용 음성 받아쓰기(저장 안 함)
+      post "speech/transcriptions", to: "speech_transcriptions#create"
+
       # Trash (휴지통)
       get    "trash",                   to: "trash#index"
       post   "trash/:type/:id/restore", to: "trash#restore"

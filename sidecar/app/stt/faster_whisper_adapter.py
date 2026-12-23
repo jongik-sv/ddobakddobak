@@ -177,7 +177,7 @@ class FasterWhisperAdapter(SttAdapter):
             if not seg.text.strip() or is_hallucination(seg.text, languages):
                 continue
             if is_hint_echo(seg.text, context_hint):
-                logger.info("[hint-echo] dropped: %s", seg.text[:60])
+                logger.info("[hint-echo] dropped: %d chars", len(seg.text))
                 continue
             out.append(seg)
         return out
@@ -235,7 +235,7 @@ class FasterWhisperAdapter(SttAdapter):
                 text = seg.text.strip()
                 if text and not is_hallucination(text, languages):
                     if is_hint_echo(text, context_hint):
-                        logger.info("[hint-echo] dropped: %s", text[:60])
+                        logger.info("[hint-echo] dropped: %d chars", len(text))
                         continue
                     results.append(TranscriptSegment(
                         text=text,

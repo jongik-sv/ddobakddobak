@@ -268,7 +268,7 @@ class Qwen3TransformersAdapter(SttAdapter):
             if not text or is_hallucination(text, languages):
                 continue
             if is_hint_echo(text, context_hint):
-                logger.info("[hint-echo] dropped: %s", text[:60])
+                logger.info("[hint-echo] dropped: %d chars", len(text))
                 continue
             if mode == "multi":
                 seg_lang = lang_utils.normalize_to_iso(r.language)

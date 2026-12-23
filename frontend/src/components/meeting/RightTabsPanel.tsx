@@ -4,6 +4,7 @@ import { PanelRightClose } from 'lucide-react'
 import { AiChatPanel } from './AiChatPanel'
 import { useUiStore } from '../../stores/uiStore'
 import { Tooltip } from '../ui/Tooltip'
+import { IS_MOBILE, IS_TAURI } from '../../config'
 
 type Tab = 'memo' | 'corrections' | 'chat'
 type ChatScope = 'meeting' | 'folder' | 'project'
@@ -17,6 +18,7 @@ export function RightTabsPanel({
   projectId,
   onSeekMeeting,
   onCollapse,
+  playbackMs,
 }: {
   meetingId: number
   memo: ReactNode
@@ -28,6 +30,8 @@ export function RightTabsPanel({
   onSeekMeeting?: (meetingId: number, ms: number) => void
   /** 이 패널을 접는 콜백(사이드바 PanelLeftClose와 대칭인 PanelRightClose 버튼). 미지정 시 버튼 미노출. */
   onCollapse?: () => void
+  /** 끝난 회의의 오디오 재생 위치(ms). 화면 시안의 「재생 위치까지만 읽기」에 쓴다. */
+  playbackMs?: number
 }) {
   const [tab, setTab] = useState<Tab>('chat')
   // 회의 전환(다른 회의 navigate) 시에도 보던 스코프 유지 — 로컬 state 대신 uiStore로 전역화.
@@ -105,6 +109,8 @@ export function RightTabsPanel({
                 key={`${effectiveScope}:${scopeId}`}
                 scopeType={effectiveScope}
                 scopeId={scopeId}
+                // 화면 시안: 회의 범위의 데스크톱 웹에서만(시안 프로그램은 앱 주소를 받지 않는다).
+                mockup={effectiveScope === 'meeting' && !IS_MOBILE && !IS_TAURI ? { meetingId, playbackMs } : undefined}
                 onSeek={effectiveScope === 'meeting' ? onSeek : undefined}
                 onSeekMeeting={effectiveScope === 'meeting' ? undefined : onSeekMeeting}
                 emptyHint={

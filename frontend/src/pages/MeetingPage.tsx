@@ -957,6 +957,7 @@ export default function MeetingPage() {
                 projectId={meeting?.project_id ?? null}
                 onSeekMeeting={handleSeekMeeting}
                 onCollapse={toggleMemo}
+                playbackMs={meeting?.status === 'completed' ? currentTimeMs : undefined}
               />
             )}
           </Panel>

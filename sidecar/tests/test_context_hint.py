@@ -260,3 +260,20 @@ def test_echo_term_listing_rule():
     long_text = "또박또박 이야기를 하면서 사이드카 와 뤼튼 도 같이 논의했습니다 오늘 회의에서"
     assert is_hint_echo(long_text, HINT) is False            # 용어 비율 낮음
     assert is_hint_echo("또박또박 뤼튼 이야기를 한참 길게 해 봅시다", HINT) is False  # 2용어
+
+
+@pytest.mark.asyncio
+async def test_hint_echo_log_has_no_text(caplog):
+    hint = "또박또박, 사이드카, 뤼튼, 화자분리"
+    text = "또박또박 사이드카 뤼튼"
+    caplog.set_level("DEBUG")
+    fw = _fw("hotwords", text=text)
+    await fw.transcribe(_pcm(), languages=["ko"], context_hint=hint)
+    await fw.transcribe_file("x.wav", languages=["ko"], context_hint=hint)
+    qwen = Qwen3TransformersAdapter()
+    qwen._is_loaded = True
+    qwen._model = MagicMock()
+    qwen._model.transcribe.return_value = [MagicMock(text=text, language="Korean")]
+    await qwen.transcribe(_pcm(2), languages=["ko"], context_hint=hint)
+    assert caplog.text.count(f"[hint-echo] dropped: {len(text)} chars") == 3
+    assert "사이드카" not in caplog.text

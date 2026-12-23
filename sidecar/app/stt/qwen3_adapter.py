@@ -6,7 +6,7 @@ import asyncio
 import numpy as np
 
 from app.stt import lang_utils
-from app.stt.audio_utils import is_hallucination, pcm_bytes_to_float32
+from app.stt.audio_utils import is_hallucination, is_hint_echo, pcm_bytes_to_float32
 from app.stt.base import SttAdapter, TranscriptSegment
 
 _MODEL_ID = "mlx-community/Qwen3-ASR-1.7B-4bit"
@@ -63,8 +63,11 @@ class Qwen3Adapter(SttAdapter):
         if mode == "single" and engine_lang is None:
             engine_lang = "Korean"
 
-        text, detected = await self._run_inference(audio_array, engine_lang)
+        text, detected = await self._run_inference(audio_array, engine_lang, context_hint)
         if not text or not text.strip() or is_hallucination(text, languages):
+            return []
+        # 힌트를 되읽은 환각은 버린다. 글·용어는 로그에 남기지 않는다.
+        if is_hint_echo(text.strip(), context_hint):
             return []
 
         # single이면 강제 언어(ISO), multi면 감지언어(ISO 정규화)
@@ -84,14 +87,20 @@ class Qwen3Adapter(SttAdapter):
             )
         ]
 
-    async def _run_inference(self, audio_array: np.ndarray, language: str | None) -> tuple[str, str | None]:
+    async def _run_inference(
+        self, audio_array: np.ndarray, language: str | None, context_hint: str | None = None,
+    ) -> tuple[str, str | None]:
         """mlx-audio 추론 실행. (text, 감지언어) 반환."""
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(None, self._infer, audio_array, language)
+        return await loop.run_in_executor(None, self._infer, audio_array, language, context_hint)
 
-    def _infer(self, audio_array: np.ndarray, language: str | None) -> tuple[str, str | None]:
+    def _infer(
+        self, audio_array: np.ndarray, language: str | None, context_hint: str | None = None,
+    ) -> tuple[str, str | None]:
         """동기 mlx-audio 추론. result.language(리스트/문자열)에서 감지언어 추출."""
-        result = self._model.generate(audio_array, language=language)
+        # context-biasing: 용어 힌트를 system 메시지로 넣는다.
+        extra = {"system_prompt": context_hint} if context_hint else {}
+        result = self._model.generate(audio_array, language=language, **extra)
         text = result.text if hasattr(result, "text") else str(result)
         detected = None
         lang_attr = getattr(result, "language", None)
