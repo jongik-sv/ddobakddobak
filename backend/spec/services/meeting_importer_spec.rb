@@ -255,6 +255,38 @@ RSpec.describe MeetingImporter do
 
   # ── 첨부 파일 ──
 
+  describe "첨부 source 보존" do
+    around do |example|
+      Dir.mktmpdir do |dir|
+        @src_dir = dir
+        prev = ENV["ATTACHMENTS_DIR"]
+        ENV["ATTACHMENTS_DIR"] = File.join(dir, "restored")
+        begin
+          example.run
+        ensure
+          prev.nil? ? ENV.delete("ATTACHMENTS_DIR") : ENV["ATTACHMENTS_DIR"] = prev
+        end
+      end
+    end
+
+    before do
+      path = File.join(@src_dir, "#{meeting.id}_ext.md")
+      File.write(path, "시안")
+      create(:meeting_attachment, meeting: meeting, source: "ext_api", content_type: "text/markdown",
+                                  file_path: path, uploaded_by_id: owner.id)
+    end
+
+    it "ext_api 첨부는 가져온 뒤에도 ext_api 다" do
+      expect(Meeting.find(run_import[:meeting_id]).meeting_attachments.pluck(:source)).to eq([ "ext_api" ])
+    end
+
+    it "source 가 없는 옛 아카이브의 첨부는 user 다" do
+      allow_any_instance_of(Transfer::MeetingSerializer).to receive(:serialize_attachment)
+        .and_wrap_original { |orig, *args| orig.call(*args).except("source") }
+      expect(Meeting.find(run_import[:meeting_id]).meeting_attachments.pluck(:source)).to eq([ "user" ])
+    end
+  end
+
   describe "첨부 파일" do
     it "첨부를 새 경로로 복사하고 uploaded_by 는 실행자다" do
       Dir.mktmpdir do |dir|

@@ -70,6 +70,7 @@ Windows에서 `python3`이 없으면 `python` 또는 `py`로 대신 실행한다
 | `note <id> [--content C]` | `--content` 없으면 노트 조회, 있으면 추가 |
 | `summarize <id>` | 요약 재생성 트리거 |
 | `upload-audio <id> <file>` | 오디오 업로드 → STT 큐 |
+| `attach <id> <file> [--name 이름] [--category reference]` | 회의 「참고자료」에 파일 첨부(`meetings:write`, 50MB 이하) |
 | `dump <id> [--out DIR]` | 회의 상세+전사+요약을 마크다운 한 파일로 저장 |
 
 모든 서브커맨드에 `--json`을 붙이면 가공하지 않은 원본 JSON을 그대로 출력한다.
@@ -133,6 +134,17 @@ python3 scripts/ddobak_api.py dump <meeting_id> --out ./notes
 python3 scripts/ddobak_api.py note <meeting_id> --content "다음 회의 전까지 확인할 것: ..."
 ```
 
+**회의 참고자료에 파일 올리기**
+
+```bash
+python3 scripts/ddobak_api.py attach <meeting_id> ./화면시안.png --name "주문 화면 시안"
+python3 scripts/ddobak_api.py attach <meeting_id> ./생성프롬프트.md
+```
+
+PDF·오피스 문서·텍스트/마크다운/CSV/HTML·이미지(PNG/JPG/GIF/WebP)·ZIP·HWP를 받는다.
+같은 파일을 다시 올리면 덮어쓰지 않고 첨부가 하나 더 생긴다. 이 API로 올린 첨부는
+회의에 기밀 절단을 하면 함께 삭제된다.
+
 **오디오 파일을 회의로 올리기**
 
 이 API에 오디오를 직접 올리는 단일 엔드포인트는 없다 — `create`로 빈 회의를
@@ -171,4 +183,5 @@ exit code 1로 끝난다. 401/403이면 토큰 재발급이나 스코프 확인�
 **422는 재시도로 낫지 않는다.** 요청 내용 자체가 잘못됐다는 뜻이므로, 대기 후
 재시도하지 말고 파라미터·바디를 고쳐서 다시 보내야 한다(예: `query_required`·
 `invalid_title`·`invalid_folder`·`invalid_transcripts`·`file_required`·
-`invalid_state`·`not_started`). 코드별 의미는 `AGENT.md`의 오류 코드 표를 참고.
+`invalid_state`·`not_started`·`invalid_category`·`file_type_not_allowed`·
+`file_too_large`·`invalid_attachment`). 코드별 의미는 `AGENT.md`의 오류 코드 표를 참고.

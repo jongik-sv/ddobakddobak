@@ -4,6 +4,9 @@ class MeetingAttachment < ApplicationRecord
 
   KINDS = %w[file link].freeze
   CATEGORIES = %w[agenda reference minutes business_card stakeholder].freeze
+  # 출처. 외부 API(/api/ext) 업로드분은 기밀 절단 때 파기한다.
+  EXT_API_SOURCE = "ext_api".freeze
+  SOURCES = [ "user", EXT_API_SOURCE ].freeze
 
   ALLOWED_CONTENT_TYPES = %w[
     application/pdf
@@ -45,6 +48,7 @@ class MeetingAttachment < ApplicationRecord
 
   validates :kind, inclusion: { in: KINDS }
   validates :category, inclusion: { in: CATEGORIES }
+  validates :source, inclusion: { in: SOURCES }
   validates :display_name, presence: true, length: { maximum: 255 }
   validates :position, presence: true, numericality: { greater_than: 0 }
 
@@ -72,7 +76,8 @@ class MeetingAttachment < ApplicationRecord
     "#{file_path}.extracted"
   end
 
-  after_destroy :remove_file_from_disk
+  # 커밋 뒤에 지운다 — 삭제가 롤백되면(기밀 절단 실패 등) 파일이 남아 있어야 한다.
+  after_destroy_commit :remove_file_from_disk
 
   private
 

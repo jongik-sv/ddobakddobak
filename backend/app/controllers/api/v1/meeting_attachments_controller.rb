@@ -30,7 +30,7 @@ module Api
         old_category = @attachment.category
         if params.key?(:category) && params[:category] != @attachment.category
           attrs[:category] = params[:category]
-          attrs[:position] = next_position_for(params[:category])
+          attrs[:position] = MeetingAttachmentStorage.next_position(@meeting, params[:category])
         end
 
         if @attachment.update(attrs)
@@ -116,10 +116,7 @@ module Api
         file = params[:file]
         category = params[:category] || "reference"
 
-        content_type = file.content_type.to_s.split(";").first.to_s.strip
-        if content_type.blank? || content_type == "application/octet-stream"
-          content_type = MeetingAttachment.content_type_for_filename(file.original_filename) || content_type
-        end
+        content_type = MeetingAttachmentStorage.content_type_for(file)
         unless MeetingAttachment::ALLOWED_CONTENT_TYPES.include?(content_type)
           return render json: { error: "File type not allowed" }, status: :unprocessable_entity
         end
@@ -129,7 +126,7 @@ module Api
         end
 
         # 먼저 파일을 디스크에 저장 (UUID 기반 이름)
-        dest_path = save_file(file)
+        dest_path = MeetingAttachmentStorage.write!(@meeting, file)
 
         attachment = @meeting.meeting_attachments.build(
           kind: "file",
@@ -140,7 +137,7 @@ module Api
           file_size: file.size,
           file_path: dest_path,
           uploaded_by_id: current_user.id,
-          position: next_position_for(category)
+          position: MeetingAttachmentStorage.next_position(@meeting, category)
         )
 
         if attachment.save
@@ -163,7 +160,7 @@ module Api
           display_name: params[:display_name].presence || params[:url],
           url: params[:url],
           uploaded_by_id: current_user.id,
-          position: next_position_for(category)
+          position: MeetingAttachmentStorage.next_position(@meeting, category)
         )
 
         if attachment.save
@@ -171,27 +168,6 @@ module Api
         else
           render json: { errors: attachment.errors.full_messages }, status: :unprocessable_entity
         end
-      end
-
-      def save_file(file)
-        dir = attachments_dir
-        FileUtils.mkdir_p(dir)
-
-        sanitized = file.original_filename.gsub(/[^\w.\-]/, "_").slice(0, 200)
-        filename = "#{@meeting.id}_#{SecureRandom.hex(8)}_#{sanitized}"
-        dest_path = File.join(dir, filename)
-
-        File.open(dest_path, "wb") { |f| f.write(file.read) }
-        dest_path
-      end
-
-      def attachments_dir
-        ENV.fetch("ATTACHMENTS_DIR") { Rails.root.join("storage", "attachments").to_s }
-      end
-
-      def next_position_for(category)
-        last = @meeting.meeting_attachments.where(category: category).order(:position).last
-        last ? last.position + FractionalIndexing::DEFAULT_GAP : FractionalIndexing::DEFAULT_START
       end
 
       def find_adjacent(attachment_id)

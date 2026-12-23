@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_23_000006) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_000001) do
   create_table "api_token_audit_logs", force: :cascade do |t|
     t.string "action", null: false
     t.integer "api_token_id", null: false
@@ -171,6 +171,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_23_000006) do
     t.integer "meeting_id", null: false
     t.string "original_filename"
     t.float "position", null: false
+    t.string "source", default: "user", null: false
     t.datetime "updated_at", null: false
     t.integer "uploaded_by_id", null: false
     t.string "url"

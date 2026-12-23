@@ -139,6 +139,7 @@ class TranscriptRedactionService
     summaries_destroyed = false
     chat_markers_updated = 0
     bookmarks_removed = 0
+    ext_attachments = []
     begin
       ActiveRecord::Base.transaction do
         # ⭐ 트랜잭션 안에서 재검증. cut_to_temp 는 -c copy 가 불가해 1시간 mp3 면 수십 초
@@ -186,6 +187,10 @@ class TranscriptRedactionService
         # 그대로 남아 있으면 절단의 의미가 없다(Task D §5). Block은 FtsIndexable이 아니라
         # verify_fts_purged! 대상이 아니다.
         @meeting.blocks.where(source: Block::EXT_API_SOURCE).destroy_all
+
+        # 외부 API 가 올린 첨부(화면 시안·프롬프트 등)도 지운다. 파일은 after_destroy_commit 이라
+        # 커밋 뒤에만 지워지고, 롤백되면 행과 함께 그대로 남는다.
+        ext_attachments = destroy_ext_attachments!
 
         # brief_summary 는 명시적 nil. refresh_brief_summary! 가 `if text.present?`(meeting.rb:615)라
         # 재생성 결과가 빈 값이면 옛 발췌가 남고, 이 컬럼은 LIKE 검색 대상이다(meeting.rb:151).
@@ -286,6 +291,18 @@ class TranscriptRedactionService
       Rails.logger.error "[redact] meeting=#{@meeting.id} 백업 파기 실패 — 스위퍼가 회수한다: #{e.message}"
     end
 
+    # 첨부 파일 삭제(커밋 콜백)는 rm 실패를 삼키므로 남았는지 확인해 알린다.
+    retained_files = ext_attachments.flat_map { |a| [ a.file_path, a.extraction_dir ] }
+                                    .compact.select { |p| File.exist?(p) }
+    if retained_files.any?
+      backup_retained = true
+      Rails.logger.error "[redact] meeting=#{@meeting.id} 첨부 파일 파기 실패: #{retained_files.join(', ')}"
+    end
+    # 지운 첨부가 안건·이해관계자로 옮겨져 있었으면 그 압축 캐시를 남은 첨부로 다시 만든다.
+    categories = ext_attachments.map(&:category)
+    AgendaReferenceJob.perform_later(@meeting.id) if categories.include?("agenda")
+    StakeholderReferenceJob.perform_later(@meeting.id) if categories.include?("stakeholder")
+
     redactor.purge_peaks!
     @meeting.refresh_audio_duration! if kept.any?
     @meeting.reconcile_embeddings!
@@ -315,6 +332,19 @@ class TranscriptRedactionService
 
   def success(body)
     Result.new(status: :ok, body: body, ok: true)
+  end
+
+  # 파생 압축 캐시(agenda_reference 등)는 재계산을 기다리지 않고 같은 트랜잭션에서 비운다.
+  def destroy_ext_attachments!
+    destroyed = @meeting.meeting_attachments.where(source: MeetingAttachment::EXT_API_SOURCE).destroy_all
+    categories = destroyed.map(&:category)
+    if categories.include?("agenda")
+      @meeting.update_columns(agenda_reference: nil, agenda_reference_applied_at: nil)
+    end
+    if categories.include?("stakeholder")
+      @meeting.update_columns(stakeholder_reference: nil, stakeholder_reference_applied_at: nil)
+    end
+    destroyed
   end
 
   # ⭐ 미선택 겹침의 안내 문구. 원인이 둘이라 하나로 뭉치면 한쪽은 반드시 거짓말이 된다.

@@ -222,6 +222,7 @@ Expand-Archive ddobak-skill.zip -DestinationPath "$env:USERPROFILE\.claude\skill
     <tr><td><code>POST /api/ext/v1/meetings/:id/audio</code></td><td>오디오 업로드 → 음성 인식</td></tr>
     <tr><td><code>GET·POST /api/ext/v1/meetings/:id/notes</code></td><td>에이전트 노트 조회·추가</td></tr>
     <tr><td><code>POST /api/ext/v1/meetings/:id/summarize</code></td><td>요약 재생성 트리거</td></tr>
+    <tr><td><code>POST /api/ext/v1/meetings/:id/attachments</code></td><td>참고자료 파일 첨부(multipart <code>file</code>, 50MB 이하)</td></tr>
   </table></div>
 </section>
 
@@ -273,7 +274,8 @@ $ python3 scripts/ddobak_api.py dump 307 --out ./meetings
 <span class="dim"># 쓰기 (meetings:write 스코프 필요)</span>
 $ python3 scripts/ddobak_api.py create --title "외부 미팅록" --project 9 --transcript-file notes.json
 $ python3 scripts/ddobak_api.py note 307 --content "후속 조치: 견적 재요청"
-$ python3 scripts/ddobak_api.py summarize 307</code></pre>
+$ python3 scripts/ddobak_api.py summarize 307
+$ python3 scripts/ddobak_api.py attach 307 ./mockup.png --name "주문 화면 시안"</code></pre>
   <div class="tablewrap"><table>
     <tr><th>명령</th><th>기능</th><th>스코프</th></tr>
     <tr><td><code>me</code></td><td>토큰·사용자 정보 확인</td><td>—</td></tr>
@@ -283,8 +285,9 @@ $ python3 scripts/ddobak_api.py summarize 307</code></pre>
     <tr><td><code>summary</code></td><td>요약 — 완료 회의는 최종본, 진행중 회의는 실시간 회의록</td><td><span class="scope">summaries:read</span></td></tr>
     <tr><td><code>search</code></td><td>하이브리드 검색</td><td><span class="scope">search:read</span></td></tr>
     <tr><td><code>dump</code></td><td>마크다운 저장</td><td>읽기 3종</td></tr>
-    <tr><td><code>create</code> / <code>note</code> / <code>summarize</code> / <code>upload-audio</code></td><td>회의 등록·노트·요약 재생성·오디오 업로드</td><td><span class="scope">meetings:write</span></td></tr>
+    <tr><td><code>create</code> / <code>note</code> / <code>summarize</code> / <code>upload-audio</code> / <code>attach</code></td><td>회의 등록·노트·요약 재생성·오디오 업로드·참고자료 첨부</td><td><span class="scope">meetings:write</span></td></tr>
   </table></div>
+  <div class="note"><b>참고자료 첨부</b> — <code>attach &lt;id&gt; &lt;file&gt; [--name 이름]</code>으로 올린 파일은 회의 화면의 「참고자료」에 나타납니다. PDF·오피스 문서·텍스트·마크다운·이미지·ZIP·HWP를 받으며, 잠긴 회의나 절단된 회의에는 올릴 수 없습니다. 이렇게 올린 첨부는 그 회의에 기밀 절단을 하면 함께 삭제됩니다.</div>
   <div class="note"><b>오디오 업로드는 2단계입니다</b> — 전사가 이미 있는 회의에는 오디오를 올릴 수 없습니다(422). 먼저 <code>create</code>를 전사 파일 없이 실행해 빈 회의를 만들고, 그 회의 번호로 <code>upload-audio</code>를 실행하면 서버가 음성 인식을 시작합니다. 진행 상태는 <code>meeting &lt;id&gt;</code>의 상태 값으로 확인합니다.</div>
 </section>
 

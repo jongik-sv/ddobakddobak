@@ -26,6 +26,7 @@ import os
 import ssl
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -339,30 +340,67 @@ def cmd_summarize(args):
     _out(_request("POST", f"/api/ext/v1/meetings/{args.id}/summarize"), args, fmt)
 
 
-def cmd_upload_audio(args):
+def _multipart(file_path, file_type, fields=None):
+    """multipart/form-data 본문을 만든다. 반환: (body, content_type).
+
+    파일명은 NFC로 정규화한다(macOS의 NFD 한글 파일명이 자모로 풀려 저장되는 것을 막는다).
+    따옴표·개행은 헤더를 깨뜨리므로 '_'로 바꾼다."""
     boundary = uuid.uuid4().hex
-    filename = os.path.basename(args.file)
-    file_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
-    with open(args.file, "rb") as f:
-        file_bytes = f.read()
+    filename = unicodedata.normalize("NFC", os.path.basename(file_path))
+    filename = filename.replace('"', "_").replace("\r", "_").replace("\n", "_")
+    try:
+        with open(file_path, "rb") as f:
+            file_bytes = f.read()
+    except OSError as e:
+        raise ApiError("file_error", f"파일을 읽을 수 없습니다: {e}") from None
 
     parts = []
+    for name, value in (fields or {}).items():
+        if value is None:
+            continue
+        parts.append(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode("utf-8")
+        )
     parts.append(f"--{boundary}\r\n".encode())
     parts.append(
-        f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'.encode()
+        f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'.encode("utf-8")
     )
     parts.append(f"Content-Type: {file_type}\r\n\r\n".encode())
     parts.append(file_bytes)
     parts.append(f"\r\n--{boundary}--\r\n".encode())
-    body = b"".join(parts)
+    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
 
+
+def cmd_upload_audio(args):
+    file_type = mimetypes.guess_type(args.file)[0] or "application/octet-stream"
+    body, content_type = _multipart(args.file, file_type)
     result = _request(
         "POST",
         f"/api/ext/v1/meetings/{args.id}/audio",
         raw_body=body,
-        content_type=f"multipart/form-data; boundary={boundary}",
+        content_type=content_type,
     )
     _out(result, args, lambda d: print("업로드되었습니다. STT 큐에 등록됨."))
+
+
+def cmd_attach(args):
+    # 형식 판정은 서버가 확장자로 한다 — mimetypes 결과는 OS마다 달라 거부될 수 있다.
+    body, content_type = _multipart(
+        args.file,
+        "application/octet-stream",
+        {"display_name": args.name, "category": args.category},
+    )
+    result = _request(
+        "POST",
+        f"/api/ext/v1/meetings/{args.id}/attachments",
+        raw_body=body,
+        content_type=content_type,
+    )
+
+    def fmt(d):
+        a = d.get("attachment", {})
+        print(f"첨부됨: {a.get('id')}\t{a.get('display_name')}")
+    _out(result, args, fmt)
 
 
 _WINDOWS_RESERVED_NAMES = {
@@ -492,6 +530,13 @@ def build_parser():
     p.add_argument("id")
     p.add_argument("file")
     p.set_defaults(func=cmd_upload_audio)
+
+    p = add("attach", "회의 참고자료에 파일 첨부")
+    p.add_argument("id")
+    p.add_argument("file")
+    p.add_argument("--name", help="화면에 보일 이름 (기본: 파일명)")
+    p.add_argument("--category", help="reference만 지원(기본값)")
+    p.set_defaults(func=cmd_attach)
 
     p = add("dump", "회의 상세+전사+요약을 마크다운으로 저장")
     p.add_argument("id")

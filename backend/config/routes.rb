@@ -273,6 +273,7 @@ Rails.application.routes.draw do
     namespace :ext do
       namespace :v1 do
         get :me, to: "me#show"
+        post "meetings/:id/attachments", to: "meeting_attachments#create"
         get :search, to: "search#index"
         resources :projects, only: %i[index] do
           resources :folders, only: %i[index]

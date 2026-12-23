@@ -791,6 +791,55 @@ RSpec.describe "Api::V1::Transcripts", type: :request do
            as: :json
     end
 
+    context "외부 API(ext_api) 첨부 파기" do
+      let(:attach_dir) { File.join(audio_dir, "attachments") }
+
+      def make_attachment(source:, name:, category: "reference")
+        FileUtils.mkdir_p(attach_dir)
+        path = File.join(attach_dir, "#{meeting.id}_#{SecureRandom.hex(4)}_#{name}")
+        File.write(path, "기밀 시안")
+        FileUtils.mkdir_p("#{path}.extracted")
+        File.write("#{path}.extracted/a.md", "추출본")
+        create(:meeting_attachment, meeting: meeting, source: source, category: category,
+                                    content_type: "text/markdown", file_path: path)
+      end
+
+      let!(:ext_att)  { make_attachment(source: "ext_api", name: "ext.md") }
+      let!(:user_att) { make_attachment(source: "user", name: "user.md") }
+
+      it "ext_api 첨부의 행·파일·추출 폴더를 지우고 사용자 첨부는 남긴다" do
+        do_redact([ t2.id ])
+
+        expect(response).to have_http_status(:ok)
+        expect(MeetingAttachment.where(id: ext_att.id)).to be_empty
+        expect(File.exist?(ext_att.file_path)).to be(false)
+        expect(File.exist?(ext_att.extraction_dir)).to be(false)
+        expect(user_att.reload.source).to eq("user")
+        expect(File.exist?(user_att.file_path)).to be(true)
+        expect(File.exist?(user_att.extraction_dir)).to be(true)
+      end
+
+      it "절단이 롤백되면 ext_api 첨부의 행과 파일이 모두 남는다" do
+        allow_any_instance_of(AudioRedactor).to receive(:swap_in!).and_raise("교체 실패")
+
+        expect { do_redact([ t2.id ]) }.to raise_error("교체 실패")
+
+        expect(MeetingAttachment.where(id: ext_att.id)).to exist
+        expect(File.read(ext_att.file_path)).to eq("기밀 시안")
+        expect(File.exist?("#{ext_att.extraction_dir}/a.md")).to be(true)
+      end
+
+      it "지운 첨부가 안건으로 옮겨져 있었으면 안건 압축 캐시를 비우고 재계산을 건다" do
+        ext_att.update!(category: "agenda")
+        meeting.update_columns(agenda_reference: "기밀 발췌", agenda_reference_applied_at: Time.current)
+
+        expect { do_redact([ t2.id ]) }.to have_enqueued_job(AgendaReferenceJob).with(meeting.id)
+
+        expect(meeting.reload.agenda_reference).to be_nil
+        expect(meeting.agenda_reference_applied_at).to be_nil
+      end
+    end
+
     context "가드" do
       it "transcript_ids 가 비면 422" do
         do_redact([])

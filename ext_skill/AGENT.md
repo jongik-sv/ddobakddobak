@@ -41,6 +41,7 @@ Base URL: `DDOBAK_API_URL` (예: `https://10.110.2.175`)
 | `POST /api/ext/v1/meetings/:id/notes` | `meetings:write` | 에이전트 노트 append |
 | `GET /api/ext/v1/meetings/:id/notes` | `meetings:read` | API로 남긴 노트 조회 |
 | `POST /api/ext/v1/meetings/:id/summarize` | `meetings:write` | 요약 재생성 트리거(실행 중이면 409) |
+| `POST /api/ext/v1/meetings/:id/attachments` | `meetings:write` | 회의 「참고자료」에 파일 첨부(multipart). 아래 참고 |
 
 ### `POST /api/ext/v1/meetings` 요청 바디
 
@@ -67,6 +68,28 @@ Base URL: `DDOBAK_API_URL` (예: `https://10.110.2.175`)
 ```json
 { "content": "다음 회의 전까지 견적서 확정 필요" }
 ```
+
+### `POST /api/ext/v1/meetings/:id/attachments` 요청·응답
+
+multipart/form-data:
+
+| 필드 | 필수 | 설명 |
+|---|---|---|
+| `file` | O | 50MB 이하. PDF·오피스 문서·txt/csv/md/html·png/jpg/gif/webp·zip·hwp |
+| `display_name` | | 화면에 보일 이름(255자 이하). 생략하면 파일명 |
+| `category` | | `reference`만 지원(기본값) |
+
+파트의 `Content-Type`이 `application/octet-stream`이면 서버가 확장자로 형식을 정한다.
+
+`201` 응답:
+
+```json
+{ "attachment": { "id": 1, "display_name": "주문 화면 시안", "category": "reference",
+  "content_type": "image/png", "file_size": 12345, "created_at": "2026-12-23T10:00:00+09:00" } }
+```
+
+잠긴 회의(`meeting_locked`)와 기밀 절단된 회의(`meeting_redacted`)는 `409`다. 이 API로 올린
+첨부는 회의에 기밀 절단을 하면 함께 삭제된다. 같은 파일을 다시 올리면 첨부가 하나 더 생긴다.
 
 ## 오디오 업로드 워크플로
 
@@ -106,7 +129,11 @@ Base URL: `DDOBAK_API_URL` (예: `https://10.110.2.175`)
 | `invalid_title` | `create` | `title`이 비어 있다 |
 | `invalid_folder` | `create` | `folder_id`가 존재하지 않거나 다른 프로젝트 소속이다 |
 | `invalid_transcripts` | `create` | `transcripts`가 배열이 아니거나 항목이 올바르지 않다 |
-| `file_required` | `audio` | multipart `file` 파트가 없다 |
+| `file_required` | `audio`·`attachments` | multipart `file` 파트가 없다 |
+| `invalid_category` | `attachments` | `category`가 `reference`가 아니다 |
+| `file_type_not_allowed` | `attachments` | 허용하지 않는 파일 형식이다 |
+| `file_too_large` | `attachments` | 파일이 50MB를 넘는다 |
+| `invalid_attachment` | `attachments` | 그 밖의 검증 실패(예: `display_name` 255자 초과) |
 | `invalid_state` | `audio` | 회의가 녹음·전사 진행 중이거나, 이미 전사가 있다(위 워크플로 참고) |
 | `not_started` | `summarize` | 회의가 아직 시작되지 않았다(`pending` 상태) |
 
@@ -135,6 +162,11 @@ curl -sS -X POST "$DDOBAK_API_URL/api/ext/v1/meetings" \
 curl -sS -X POST "$DDOBAK_API_URL/api/ext/v1/meetings/456/audio" \
   -H "Authorization: Bearer $DDOBAK_API_TOKEN" \
   -F "file=@recording.m4a"
+
+# 참고자료 첨부
+curl -sS -X POST "$DDOBAK_API_URL/api/ext/v1/meetings/456/attachments" \
+  -H "Authorization: Bearer $DDOBAK_API_TOKEN" \
+  -F "file=@mockup.png" -F "display_name=주문 화면 시안"
 
 # 노트 추가
 curl -sS -X POST "$DDOBAK_API_URL/api/ext/v1/meetings/456/notes" \
@@ -170,6 +202,7 @@ python3 scripts/ddobak_api.py create --title "주간 스탠드업" --project 12 
 python3 scripts/ddobak_api.py note 456 --content "다음 회의 전까지 견적서 확정 필요"
 python3 scripts/ddobak_api.py summarize 456
 python3 scripts/ddobak_api.py upload-audio 456 ./recording.m4a
+python3 scripts/ddobak_api.py attach 456 ./mockup.png --name "주문 화면 시안"
 python3 scripts/ddobak_api.py dump 456 --out ./notes
 ```
 
