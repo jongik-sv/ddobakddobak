@@ -7,6 +7,15 @@ RSpec.describe "Api::V1::SpeechTranscriptions", type: :request do
 
   before { allow(SidecarClient).to receive(:new).and_return(sidecar) }
 
+  # settings.yaml 이 있는 PC 에서도 같은 값으로 시험한다
+  around do |example|
+    before = ENV["AUDIO_MIN_CHUNK_SEC"]
+    ENV["AUDIO_MIN_CHUNK_SEC"] = "2"
+    example.run
+  ensure
+    ENV["AUDIO_MIN_CHUNK_SEC"] = before
+  end
+
   def segments(*texts) = { "segments" => texts.map { |t| { "text" => t } } }
 
   context "로그인한 사용자" do
@@ -31,6 +40,16 @@ RSpec.describe "Api::V1::SpeechTranscriptions", type: :request do
       expect(sidecar).not_to receive(:transcribe)
       post path, params: { audio: Base64.strict_encode64("\0" * 64_000) }, as: :json
       expect(response.parsed_body).to eq("text" => "")
+    end
+
+    it "sidecar 최소 길이(min_chunk_sec)보다 짧으면 뒤를 무음으로 채운다" do
+      ENV["AUDIO_MIN_CHUNK_SEC"] = "3"
+      sent = nil
+      allow(sidecar).to receive(:transcribe) { |audio, **| sent = Base64.strict_decode64(audio); segments("네") }
+      post path, params: { audio: voice }, as: :json
+      expect(sent.bytesize).to eq(3 * 32_000)
+      expect(sent).to start_with(Base64.strict_decode64(voice))
+      expect(sent.byteslice(2 * 32_000..)).to eq("\0".b * 32_000)
     end
 
     it "60초를 넘으면 413" do

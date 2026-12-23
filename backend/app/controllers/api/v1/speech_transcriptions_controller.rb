@@ -7,7 +7,8 @@ module Api
       before_action :authenticate_user!
       before_action :set_hint_meeting
 
-      MAX_BYTES = 60 * 16_000 * 2 # 60초, PCM16 16kHz mono
+      BYTES_PER_SECOND = 16_000 * 2 # PCM16 16kHz mono
+      MAX_BYTES = 60 * BYTES_PER_SECOND
       MAX_BASE64 = (MAX_BYTES + 2) / 3 * 4
       SILENCE_PEAK = 300 # Int16 최댓값이 이보다 작으면 무음 — STT 가 말을 지어낸다. 글 내용으로는 거르지 않는다
       MAX_TERMS = 30 # 화면에서 보내는 용어(열·조건·버튼 이름) 개수
@@ -24,7 +25,7 @@ module Api
         return too_long if pcm.bytesize > MAX_BYTES
         return render(json: { text: "" }) if silent?(pcm)
 
-        render json: { text: transcribe(encoded, context_hint) }
+        render json: { text: transcribe(Base64.strict_encode64(pad(pcm)), context_hint) }
       rescue SidecarClient::TimeoutError
         render json: { error: "음성 인식 시간이 초과되었습니다" }, status: :gateway_timeout
       rescue SidecarClient::SidecarError => e
@@ -99,6 +100,13 @@ module Api
         Base64.strict_decode64(encoded)
       rescue ArgumentError
         nil
+      end
+
+      # sidecar 는 min_chunk_sec 보다 짧은 음성을 빈 결과로 버린다. 서버마다 값이 달라 여기서 맞춘다.
+      def pad(pcm)
+        seconds = ENV["AUDIO_MIN_CHUNK_SEC"].presence&.to_f || 2.0
+        minimum = [ (seconds * 16_000).ceil * 2, MAX_BYTES ].min
+        pcm.ljust(minimum, "\0".b)
       end
 
       def silent?(pcm)
